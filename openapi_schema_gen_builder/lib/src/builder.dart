@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:build/build.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
@@ -7,7 +8,7 @@ import 'package:glob/glob.dart';
 import 'package:source_gen/source_gen.dart';
 
 Builder openapiSchemaPartBuilder(BuilderOptions options) => OpenapiSchemaPartBuilder();
-Builder openapiSchemaMergeBuilder(BuilderOptions options) => OpenapiSchemaMergeBuilder();
+Builder openapiSchemaMergeBuilder(BuilderOptions options) => OpenapiSchemaMergeBuilder(options);
 
 class OpenapiSchemaPartBuilder implements Builder {
   @override
@@ -99,6 +100,7 @@ class OpenapiSchemaPartBuilder implements Builder {
                   "name": fieldName,
                   "in": "query",
                   "required": !isNullable,
+                  "description": "$fieldName 파라미터",
                   "schema": schemaSpecs,
                 });
               });
@@ -165,8 +167,7 @@ Map<String, dynamic> _parseFieldsRobust(String className, String fileContent, In
     final match = factoryHeaderRegex.firstMatch(fileContent);
 
     if (match != null) {
-      final int startIdx = match.end;
-      
+      final int startIdx = match.end; 
       int openBrackets = 1;
       int endIdx = startIdx;
       
@@ -231,7 +232,8 @@ Map<String, dynamic> _parseFieldsRobust(String className, String fileContent, In
       if (rawFieldName == null || rawFieldName.isEmpty) continue;
       if (field.isStatic || rawFieldName.startsWith('_')) continue;
       
-      properties[rawFieldName] = _parseType(field.type);
+      final String fieldName = rawFieldName;
+      properties[fieldName] = _parseType(field.type);
     }
   }
 
@@ -239,13 +241,19 @@ Map<String, dynamic> _parseFieldsRobust(String className, String fileContent, In
 }
 
 class OpenapiSchemaMergeBuilder implements Builder {
+  final BuilderOptions options;
+
+  OpenapiSchemaMergeBuilder(this.options);
+
   @override
   Map<String, List<String>> get buildExtensions => {
-    r'$lib$': ['api_spec.openapi.json']
+    '.dart': ['.openapi_merge.json'] 
   };
 
   @override
   Future<void> build(BuildStep buildStep) async {
+    final String outputPath = options.config['output_path'] as String? ?? 'lib/api_spec.openapi.json';
+
     final mergedSchemas = <String, dynamic>{};
     final mergedPaths = <String, dynamic>{};
 
@@ -275,8 +283,21 @@ class OpenapiSchemaMergeBuilder implements Builder {
       "components": {"schemas": mergedSchemas}
     };
 
-    final outAsset = AssetId(buildStep.inputId.package, 'lib/api_spec.openapi.json');
-    await buildStep.writeAsString(outAsset, jsonEncode(swaggerDoc));
+    final String jsonResult = jsonEncode(swaggerDoc);
+
+    try {
+      final file = File(outputPath);
+      final directory = file.parent;
+      if (!await directory.exists()) {
+        await directory.create(recursive: true);
+      }
+      await file.writeAsString(jsonResult);
+    } catch (e) {
+      log.warning('File Error: \$e');
+    }
+    
+    final outAsset = buildStep.inputId.changeExtension('.openapi_merge.json');
+    await buildStep.writeAsString(outAsset, jsonResult);
   }
 }
 
