@@ -9,6 +9,6 @@ builders:
   schema_merge_generator:
     import: "package:openapi_schema_gen_builder/src/builder.dart"
     builder_factories: ["openapiSchemaMergeBuilder"]
-    build_extensions: {".dart": [".openapi_merge.json"]}
+    build_extensions: {".dart": [".openapi_merged_cache.json"]}
     auto_apply: dependents
     build_to: cache

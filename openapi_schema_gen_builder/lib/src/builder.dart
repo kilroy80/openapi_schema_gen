@@ -18,6 +18,11 @@ class OpenapiSchemaPartBuilder implements Builder {
 
   @override
   Future<void> build(BuildStep buildStep) async {
+    final String inputPath = buildStep.inputId.path;
+    if (inputPath.endsWith('.freezed.dart') || inputPath.endsWith('.g.dart') || inputPath.endsWith('.openapi_part.json')) {
+      return; 
+    }
+
     final library = await buildStep.inputLibrary;
     final libraryReader = LibraryReader(library);
     
@@ -184,20 +189,36 @@ Map<String, dynamic> _parseFieldsRobust(String className, String fileContent, In
       for (var param in params) {
         var cleanParam = param.replaceAll(RegExp('@[A-Za-z0-9_]+\\([^)]*\\)'), '');
         cleanParam = cleanParam.replaceAll(RegExp('@[A-Za-z0-9_]+'), '');
-        cleanParam = cleanParam.replaceAll(RegExp('required|final|this\\.'), '').trim();
+        cleanParam = cleanParam.replaceAll('required', '').replaceAll('final', '').replaceAll('this.', '').trim();
+        cleanParam = cleanParam.replaceAll(RegExp('\\s+'), ' ');
+        
         if (cleanParam.isEmpty || cleanParam.startsWith('//')) continue;
 
-        final parts = cleanParam.split(RegExp('\\s+'));
+        final parts = cleanParam.split(' ');
         if (parts.length >= 2) {
-          final typeStr = parts[0].trim();
-          final pName = parts[1].replaceAll(';', '').replaceAll(',', '').trim();
-          if (pName.startsWith('_')) continue;
+          final pName = parts[parts.length - 1].replaceAll(';', '').replaceAll(',', '').trim();
+          final typeStr = parts[parts.length - 2].trim();
+          if (pName.startsWith('_') || pName == 'String' || pName == 'int' || pName == 'bool') continue;
 
-          if (typeStr.contains('int')) properties[pName] = {"type": "integer"};
-          else if (typeStr.contains('double') || typeStr.contains('num')) properties[pName] = {"type": "number", "format": "float"};
-          else if (typeStr.contains('bool')) properties[pName] = {"type": "boolean"};
-          else if (typeStr.contains('List')) properties[pName] = {"type": "array", "items": {"type": "string"}};
-          else properties[pName] = {"type": "string"};
+          if (typeStr.contains('int')) {
+            properties[pName] = {"type": "integer"};
+          } else if (typeStr.contains('double') || typeStr.contains('num')) {
+            properties[pName] = {"type": "number", "format": "float"};
+          } else if (typeStr.contains('bool')) {
+            properties[pName] = {"type": "boolean"};
+          } else if (typeStr.contains('List')) {
+            properties[pName] = {"type": "array", "items": {"type": "string"}};
+          } else {
+            var matchedEnumValues = _findEnumValuesRobust(typeStr, element);
+            if (matchedEnumValues != null) {
+              properties[pName] = {
+                "type": "string",
+                "enum": matchedEnumValues
+              };
+            } else {
+              properties[pName] = {"type": "string"};
+            }
+          }
         }
       }
     }
@@ -214,6 +235,34 @@ Map<String, dynamic> _parseFieldsRobust(String className, String fileContent, In
   return properties;
 }
 
+List<String>? _findEnumValuesRobust(String typeName, InterfaceElement currentElement) {
+  try {
+    final library = currentElement.library;
+
+    for (final child in library.children) {
+      if (child is EnumElement && child.name == typeName) {
+        return child.fields
+            .where((f) => f.isEnumConstant)
+            .map((f) => f.name)
+            .whereType<String>()
+            .toList();
+      }
+    }
+
+    final dynamic namespace = (library as dynamic).exportNamespace;
+    final Element? targetElement = namespace.map[typeName];
+    if (targetElement is EnumElement) {
+      return targetElement.fields
+          .where((f) => f.isEnumConstant)
+          .map((f) => f.name)
+          .whereType<String>()
+          .toList();
+    }
+  } catch (_) {}
+  
+  return null;
+}
+
 class OpenapiSchemaMergeBuilder implements Builder {
   final BuilderOptions options;
 
@@ -221,12 +270,17 @@ class OpenapiSchemaMergeBuilder implements Builder {
 
   @override
   Map<String, List<String>> get buildExtensions => {
-    '.dart': ['.openapi_merge.json'] 
+    '.dart': ['.openapi_merged_cache.json'] 
   };
 
   @override
   Future<void> build(BuildStep buildStep) async {
-    final String outputPath = options.config['output_path'] as String? ?? 'lib/api_spec.openapi.json';
+    final String inputPath = buildStep.inputId.path;
+    if (inputPath.endsWith('.freezed.dart') || inputPath.endsWith('.g.dart') || inputPath.endsWith('.openapi_part.json')) {
+      return; 
+    }
+
+    final String outputPath = options.config['output_path'] as String? ?? 'lib/api_spec.openapi.dart';
 
     final mergedSchemas = <String, dynamic>{};
     final mergedPaths = <String, dynamic>{};
@@ -261,22 +315,14 @@ class OpenapiSchemaMergeBuilder implements Builder {
     final String jsonResult = encoder.convert(swaggerDoc);
 
     try {
-      final file = File(outputPath);
-      final directory = file.parent;
+      final dartFile = File(outputPath);
+      final directory = dartFile.parent;
       if (!await directory.exists()) {
         await directory.create(recursive: true);
       }
-      await file.writeAsString(jsonResult);
-    } catch (e) {
-      log.warning('File write Error: \$e');
-    }
-
-    try {
-      final dartFile = File('lib/api_spec.openapi.dart');
       
       final String dartCode = '''
 // GENERATED CODE - DO NOT MODIFY BY HAND
-
 const String openApiSpec = r\'\'\'$jsonResult\'\'\';
 ''';
       await dartFile.writeAsString(dartCode);
@@ -284,7 +330,7 @@ const String openApiSpec = r\'\'\'$jsonResult\'\'\';
       log.warning('File write Error: \$e');
     }
     
-    final outAsset = buildStep.inputId.changeExtension('.openapi_merge.json');
+    final outAsset = buildStep.inputId.changeExtension('.openapi_merged_cache.json');
     await buildStep.writeAsString(outAsset, jsonResult);
   }
 }

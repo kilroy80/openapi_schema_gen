@@ -10,10 +10,10 @@ dependencies:
   source_gen: '>=3.0.0 <5.0.0'
   glob: ^2.1.2
   openapi_schema_gen_annotations:
-    # path: ../openapi_schema_gen_annotations
-    git: 
-      url: https://github.com/kilroy80/openapi_schema_gen
-      path: openapi_schema_gen_annotations
+    path: ../openapi_schema_gen_annotations
+    # git: 
+    #   url: https://github.com/kilroy80/openapi_schema_gen
+    #   path: openapi_schema_gen_annotations
 
 
 dev_dependencies:
