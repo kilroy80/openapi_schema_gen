@@ -35,13 +35,11 @@ class OpenapiSchemaPartBuilder implements Builder {
 
     for (final classElement in libraryReader.classes) {
       if (!modelChecker.hasAnnotationOf(classElement)) continue;
-
       final rawClassName = classElement.name;
       if (rawClassName == null || rawClassName.isEmpty) continue;
       final String className = rawClassName;
 
       final properties = _parseFieldsRobust(className, fileContent, classElement);
-
       schemas[className] = {
         "type": "object",
         "properties": properties,
@@ -50,7 +48,6 @@ class OpenapiSchemaPartBuilder implements Builder {
 
     for (final annotated in libraryReader.annotatedWith(routeChecker)) {
       final ConstantReader reader = annotated.annotation;
-
       final path = reader.read('path').stringValue;
       final method = reader.read('method').stringValue.toLowerCase();
       final summary = reader.read('summary').stringValue;
@@ -84,18 +81,15 @@ class OpenapiSchemaPartBuilder implements Builder {
       }
 
       bool hasRequestBody = false;
-      
       if (reqType != null && requestSchemaName != null) {
         if (method == 'get') {
           if (reqType is InterfaceType) {
             final reqElement = reqType.element;
             if (reqElement is InterfaceElement) { 
               final reqProperties = _parseFieldsRobust(requestSchemaName, fileContent, reqElement);
-              
               reqProperties.forEach((fieldName, schemaSpecs) {
                 final isNullable = reqElement.fields
                     .any((f) => f.name == fieldName && f.type.getDisplayString(withNullability: true).endsWith('?'));
-
                 parameters.add({
                   "name": fieldName,
                   "in": "query",
@@ -130,10 +124,7 @@ class OpenapiSchemaPartBuilder implements Builder {
         "responses": responses,
       };
 
-      if (parameters.isNotEmpty) {
-        methodSpec["parameters"] = parameters;
-      }
-
+      if (parameters.isNotEmpty) methodSpec["parameters"] = parameters;
       if (hasRequestBody) {
         methodSpec["requestBody"] = {
           "required": true,
@@ -149,11 +140,7 @@ class OpenapiSchemaPartBuilder implements Builder {
       paths[path][method] = methodSpec;
     }
 
-    final partData = {
-      "schemas": schemas,
-      "paths": paths,
-    };
-    
+    final partData = {"schemas": schemas, "paths": paths};
     final outAsset = buildStep.inputId.changeExtension('.openapi_part.json');
     await buildStep.writeAsString(outAsset, jsonEncode(partData));
   }
@@ -161,7 +148,6 @@ class OpenapiSchemaPartBuilder implements Builder {
 
 Map<String, dynamic> _parseFieldsRobust(String className, String fileContent, InterfaceElement element) {
   final properties = <String, dynamic>{};
-
   try {
     final factoryHeaderRegex = RegExp('factory\\s+$className(?:\\.named)?\\s*\\(');
     final match = factoryHeaderRegex.firstMatch(fileContent);
@@ -180,7 +166,6 @@ Map<String, dynamic> _parseFieldsRobust(String className, String fileContent, In
       }
 
       final String paramBlock = fileContent.substring(startIdx, endIdx);
-      
       final List<String> params = [];
       int currentParamStart = 0;
       int innerBracketCount = 0;
@@ -189,7 +174,6 @@ Map<String, dynamic> _parseFieldsRobust(String className, String fileContent, In
         final char = paramBlock[i];
         if (char == '(') innerBracketCount++;
         if (char == ')') innerBracketCount--;
-        
         if ((char == ',' && innerBracketCount == 0) || i == paramBlock.length - 1) {
           final pText = paramBlock.substring(currentParamStart, i == paramBlock.length - 1 ? i + 1 : i).trim();
           if (pText.isNotEmpty) params.add(pText);
@@ -201,7 +185,6 @@ Map<String, dynamic> _parseFieldsRobust(String className, String fileContent, In
         var cleanParam = param.replaceAll(RegExp('@[A-Za-z0-9_]+\\([^)]*\\)'), '');
         cleanParam = cleanParam.replaceAll(RegExp('@[A-Za-z0-9_]+'), '');
         cleanParam = cleanParam.replaceAll(RegExp('required|final|this\\.'), '').trim();
-        
         if (cleanParam.isEmpty || cleanParam.startsWith('//')) continue;
 
         final parts = cleanParam.split(RegExp('\\s+'));
@@ -210,17 +193,11 @@ Map<String, dynamic> _parseFieldsRobust(String className, String fileContent, In
           final pName = parts[1].replaceAll(';', '').replaceAll(',', '').trim();
           if (pName.startsWith('_')) continue;
 
-          if (typeStr.contains('int')) {
-            properties[pName] = {"type": "integer"};
-          } else if (typeStr.contains('double') || typeStr.contains('num')) {
-            properties[pName] = {"type": "number", "format": "float"};
-          } else if (typeStr.contains('bool')) {
-            properties[pName] = {"type": "boolean"};
-          } else if (typeStr.contains('List')) {
-            properties[pName] = {"type": "array", "items": {"type": "string"}};
-          } else {
-            properties[pName] = {"type": "string"};
-          }
+          if (typeStr.contains('int')) properties[pName] = {"type": "integer"};
+          else if (typeStr.contains('double') || typeStr.contains('num')) properties[pName] = {"type": "number", "format": "float"};
+          else if (typeStr.contains('bool')) properties[pName] = {"type": "boolean"};
+          else if (typeStr.contains('List')) properties[pName] = {"type": "array", "items": {"type": "string"}};
+          else properties[pName] = {"type": "string"};
         }
       }
     }
@@ -231,12 +208,9 @@ Map<String, dynamic> _parseFieldsRobust(String className, String fileContent, In
       final rawFieldName = field.name;
       if (rawFieldName == null || rawFieldName.isEmpty) continue;
       if (field.isStatic || rawFieldName.startsWith('_')) continue;
-      
-      final String fieldName = rawFieldName;
-      properties[fieldName] = _parseType(field.type);
+      properties[rawFieldName] = _parseType(field.type);
     }
   }
-
   return properties;
 }
 
@@ -283,7 +257,8 @@ class OpenapiSchemaMergeBuilder implements Builder {
       "components": {"schemas": mergedSchemas}
     };
 
-    final String jsonResult = jsonEncode(swaggerDoc);
+    final JsonEncoder encoder = const JsonEncoder.withIndent('  ');
+    final String jsonResult = encoder.convert(swaggerDoc);
 
     try {
       final file = File(outputPath);
@@ -293,7 +268,20 @@ class OpenapiSchemaMergeBuilder implements Builder {
       }
       await file.writeAsString(jsonResult);
     } catch (e) {
-      log.warning('File Error: \$e');
+      log.warning('File write Error: \$e');
+    }
+
+    try {
+      final dartFile = File('lib/api_spec.openapi.dart');
+      
+      final String dartCode = '''
+// GENERATED CODE - DO NOT MODIFY BY HAND
+
+const String openApiSpec = r\'\'\'$jsonResult\'\'\';
+''';
+      await dartFile.writeAsString(dartCode);
+    } catch (e) {
+      log.warning('File write Error: \$e');
     }
     
     final outAsset = buildStep.inputId.changeExtension('.openapi_merge.json');
@@ -303,10 +291,7 @@ class OpenapiSchemaMergeBuilder implements Builder {
 
 Map<String, dynamic> _parseType(DartType type) {
   Element? element;
-  if (type is InterfaceType) {
-    element = type.element;
-  }
-
+  if (type is InterfaceType) element = type.element;
   if (element != null && element.kind.name == 'ENUM') {
     try {
       final enumValues = (element as dynamic).fields
@@ -316,13 +301,10 @@ Map<String, dynamic> _parseType(DartType type) {
       return {"type": "string", "enum": enumValues};
     } catch (_) {}
   }
-  
   final typeName = type.getDisplayString(withNullability: false);
   if (typeName == 'int') return {"type": "integer"};
   if (typeName == 'double') return {"type": "number", "format": "float"};
   if (typeName == 'bool') return {"type": "boolean"};
-  if (typeName.startsWith('List<')) {
-    return {"type": "array", "items": {"type": "string"}};
-  }
+  if (typeName.startsWith('List<')) return {"type": "array", "items": {"type": "string"}};
   return {"type": "string"};
 }
