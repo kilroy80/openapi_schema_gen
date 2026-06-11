@@ -1,0 +1,14 @@
+builders:
+  schema_part_generator:
+    import: "package:openapi_schema_gen_builder/src/builder.dart"
+    builder_factories: ["openapiSchemaPartBuilder"]
+    build_extensions: {".dart": [".openapi_part.json"]}
+    auto_apply: dependents
+    build_to: cache
+
+  schema_merge_generator:
+    import: "package:openapi_schema_gen_builder/src/builder.dart"
+    builder_factories: ["openapiSchemaMergeBuilder"]
+    build_extensions: {r"$lib$": ["api_spec.openapi.json"]}
+    auto_apply: dependents
+    build_to: source

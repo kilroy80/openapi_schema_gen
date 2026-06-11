@@ -1,0 +1,5 @@
+name: openapi_schema_gen_annotations
+description: openapi_schema_gen_annotations
+version: 1.0.0
+environment:
+  sdk: '>=3.0.0 <4.0.0'
